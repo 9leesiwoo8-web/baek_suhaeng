@@ -1,0 +1,218 @@
+#include <bits/stdc++.h>
+using namespace std;
+
+using ll = long long;
+
+const ll MOD = 1030307;
+const ll P1 = 998244353;
+const ll P2 = 1004535809;
+const ll ROOT = 3;
+
+ll modpow(ll a, ll b, ll mod) {
+    ll res = 1;
+    while(b > 0) {
+        if(b & 1) res = res * a % mod;
+        a = a * a % mod;
+        b >>= 1;
+    }
+    return res;
+}
+
+ll INV_P1 = modpow(P1, P2 - 2, P2);
+
+vector<ll> ntt(vector<ll>& a, ll mod, bool invert = false) {
+    int n = a.size();
+    int j = 0;
+    for(int i = 1; i < n; i++) {
+        int bit = n >> 1;
+
+        while(j & bit) {
+            j ^= bit;
+            bit >>= 1;
+        }
+
+        j ^= bit;
+
+        if(i < j) {
+            swap(a[i], a[j]);
+        }
+    }
+
+    for(int length = 2; length <= n; length *= 2) {
+        ll wlen = modpow(ROOT, (mod - 1) / length, mod);
+
+        if(invert) {
+            wlen = modpow(wlen, mod - 2, mod);
+        }
+
+        int half = length / 2;
+
+        for(int i = 0; i < n; i += length) {
+            ll w = 1;
+
+            for(int j = i; j < i + half; j++) {
+                ll u = a[j];
+                ll v = a[j + half] * w % mod;
+
+                a[j] = (u + v) % mod;
+                a[j + half] = (u - v + mod) % mod;
+
+                w = w * wlen % mod;
+            }
+        }
+    }
+
+    if(invert) {
+        ll inv_n = modpow(n, mod - 2, mod);
+
+        for(int i = 0; i < n; i++) {
+            a[i] = a[i] * inv_n % mod;
+        }
+    }
+
+    return a;
+}
+
+vector<ll> convolution(const vector<ll>& a, const vector<ll>& b, ll mod, ll limit = -1) {
+    if(a.empty() or b.empty()) return {};
+    ll result_len;
+    if(limit == -1) result_len = a.size() + b.size() - 1;
+    else result_len = min(static_cast<ll>(a.size() + b.size() - 1), limit);
+
+    if(a.size() * b.size() <= 4096) {
+        vector<ll> c;
+        for(int i = 0; i < result_len; i++) c.push_back(0);
+
+        for(int i = 0; i < a.size(); i++) {
+            for(int j = 0; j < min(static_cast<ll>(b.size()), result_len - i); j++) {
+                c[i + j] = (c[i + j] + a[i] * b[j]) % mod;
+            }
+        }
+        return c;
+    }
+
+    int n = 1;
+    while (n < result_len) n *= 2;
+
+    vector<ll> A1(n, 0), B1(n, 0);
+    ll a_len = min((ll)a.size(), result_len);
+    ll b_len = min((ll)b.size(), result_len);
+    for (int i = 0; i < a_len; i++) A1[i] = (a[i] % mod + mod) % mod;
+    for (int i = 0; i < b_len; i++) B1[i] = (b[i] % mod + mod) % mod;
+
+    vector<ll> A2 = A1;
+    vector<ll> B2 = B1;
+    ntt(A1, P1);
+    ntt(B1, P1);
+    ntt(A2, P2);
+    ntt(B2, P2);
+
+    for(int i = 0; i < n; i++) {
+        A1[i] = A1[i] * B1[i] % P1;
+        A2[i] = A2[i] * B2[i] % P2;
+    }
+    ntt(A1, P1, true);
+    ntt(A2, P2, true);
+
+    vector<ll> result;
+    for(int i = 0; i < result_len; i++) {
+        ll k = ((A2[i] - A1[i]) % P2 + P2) % P2 * INV_P1 % P2;
+        ll x = (A1[i] + P1 % mod * k) % mod;
+        result.push_back(x % mod);
+    }
+    return result;
+}
+
+vector<ll> inv(const vector<ll>& a, int n, ll mod) {
+    vector<ll> b;
+    b.push_back(modpow(a[0], mod - 2, mod));
+    int m = 1;
+    while(m < n) {
+        m *= 2;
+        vector<ll> minusab, tmp;
+        tmp = convolution(a, b, mod, m);
+        for(ll x : tmp) minusab.push_back(mod - x);
+        minusab[0]  = (minusab[0] + 2) % mod;
+        b = convolution(b, minusab, mod, m);
+    }
+    vector<ll> result;
+    for(int i = 0; i < n; i++) result.push_back(b[i]);
+    return result;
+}
+
+pair<vector<ll>, vector<ll>> divmod(const vector<ll>& f, const vector<ll>& g, ll mod) {
+    int n = f.size() - 1;
+    int m = g.size() - 1;
+    int k = n - m + 1;
+
+    if(n < m) return {{0}, f};
+
+    vector<ll> fR = f, gR = g, gRmi1, qR, q, gq, r;
+    reverse(fR.begin(), fR.end());
+    reverse(gR.begin(), gR.end());
+    gRmi1 = inv(gR, k ,mod);
+    qR = convolution(fR, gRmi1, mod, k);
+    q = qR;
+    reverse(q.begin(), q.end());
+    gq = convolution(g, q, mod, m);
+    for(int i = 0; i < m; i++) {
+        ll gqi = (i < (int)gq.size()) ? gq[i] : 0;
+        r.push_back(((f[i] - gqi) % mod + mod) % mod);
+    }
+    while (r.size() > 1 && r.back() == 0) r.pop_back();
+
+    return {q, r};
+}
+
+void build(vector<vector<ll>>& tree, const vector<ll>& xs, ll node, ll l, ll r, ll mod) {
+    if(l == r) {
+        tree[node] = {((-xs[l] % mod) + mod) % mod, 1};
+        return;
+    }
+    ll mid = (l + r) / 2;
+    build(tree, xs, 2 * node, l, mid, mod);
+    build(tree, xs, 2 * node + 1, mid + 1, r, mod);
+    tree[node] = convolution(tree[2 * node], tree[2 * node + 1], mod);
+}
+
+void evaluate(vector<vector<ll>>& tree, const vector<ll>& f, ll node, ll l, ll r, vector<ll>& out, ll mod) {
+    auto [q, rem] = divmod(f, tree[node], mod);
+    if(l == r) {
+        out[l] = rem[0];
+        return;
+    }
+    ll mid = (l + r) / 2;
+    evaluate(tree, rem, 2 * node, l, mid, out, mod);
+    evaluate(tree, rem, 2 * node + 1, mid + 1, r, out, mod);
+}
+
+int main() {
+    ios_base::sync_with_stdio(false);
+    cin.tie(NULL);
+    
+    int n;
+    cin >> n;
+    vector<ll> f;
+    for(int i = 0; i <= n; i++) {
+        ll tmp;
+        cin >> tmp;
+        f.push_back(tmp);
+    }
+
+    int k;
+    cin >> k;
+    vector<ll> xs;
+    for(int i = 0; i < k; i++) {
+        ll tmp;
+        cin >> tmp;
+        xs.push_back(tmp);
+    }
+
+    vector<vector<ll>> tree(4 * k);
+    build(tree, xs, 1, 0, k - 1, MOD);
+
+    vector<ll> out(k);
+    evaluate(tree, f, 1, 0, k - 1, out, MOD);
+
+    for(ll x : out) cout << x <<'\n';
+}
